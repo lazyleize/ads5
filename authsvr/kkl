@@ -1,0 +1,3 @@
+stopads.sh authsvr
+make all
+startads.sh

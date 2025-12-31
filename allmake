@@ -1,0 +1,65 @@
+#echo "compile adslib xml ......"
+#cd /home/ads5/src/adslib/xml
+#make all
+#
+#echo "compile adslib enc ......"
+#cd /home/ads5/src/adslib/enc
+#make all
+#
+#echo "compile adslib tcp ......"
+#cd /home/ads5/src/adslib/tcp
+#make all
+#
+#echo "compile adslib http ......"
+#cd /home/ads5/src/adslib/http
+#make all
+#
+#echo "compile adspub ......"
+#cd /home/ads5/src/adspub
+#make all
+#make xml
+
+#echo "compile adsapp dbc ......"
+#cd /home/ads5/src/adsapp/dbc
+#make all
+
+echo "compile adsapp fn ......"
+cd /home/ads5/src/adsapp/fn
+make all
+
+echo "compile adsmem ......"
+cd /home/ads5/src/adsmem
+make clean
+make all
+
+echo "compile adslog ......"
+cd /home/ads5/src/adslog
+make clean
+make all
+
+echo "compile comquery......"
+cd /home/ads5/src/comquery
+make clean
+make all
+
+echo "compile midsvr......"
+cd /home/ads5/src/midsvr
+make clean
+make all
+
+echo "compile adsmsvr......"
+cd /home/ads5/src/adsmsvr
+make clean
+make all
+
+echo "compile authsvr......"
+cd /home/ads5/src/authsvr
+make clean
+make all
+
+echo "compile identsvr......"
+cd /home/ads5/src/identsvr
+make clean
+make all
+
+cd /home/ads5/src

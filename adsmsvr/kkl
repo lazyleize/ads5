@@ -1,0 +1,3 @@
+stopads.sh adsmsvr
+make all
+startads.sh

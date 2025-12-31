@@ -1,0 +1,3 @@
+stopads.sh gypaysvr
+make all
+startads.sh

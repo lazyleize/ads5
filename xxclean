@@ -1,0 +1,28 @@
+#echo "clean adslib ......"
+#cd /home/ads5/src/adslib
+#make clean
+echo "clean adsapp/dbc ......"
+cd /home/ads5/src/adsapp/dbc
+make clean
+echo "clean adsapp/fn ......"
+cd /home/ads5/src/adsapp/fn
+make clean
+echo "clean adsmem ......"
+cd /home/ads5/src/adsmem
+make clean
+echo "clean adslog ......"
+cd /home/ads5/src/adslog
+make clean
+echo "clean comquery......"
+cd /home/ads5/src/comquery
+make clean
+echo "clean authsvr......"
+cd /home/ads5/src/authsvr
+make clean
+echo "clean adsmsvr......"
+cd /home/ads5/src/adsmsvr
+make clean
+echo "clean identsvr....."
+cd /home/ads5/src/identsvr
+make clean
+cd /home/ads5/src

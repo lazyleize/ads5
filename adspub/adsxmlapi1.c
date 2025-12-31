@@ -1,0 +1,420 @@
+/*====================================================================
+ * (C) Copyright Guangzhou Dangda Info-Tech co. Ltd. 2011.2012
+ *--------------------------------------------------------------------
+ *
+ * File Name: adsxmlapi1.c
+ *      Desc: xml组包及拆包处理,高级API调用:xml->Fixed
+ *      Auth: JiaYeHui
+ *      Date: 2012-07-09
+ *====================================================================*/
+#include <string.h>
+#include <stdio.h>
+#include "packet.h"
+#include "fn.h"
+
+void * give_addr(int);
+extern Binary_List Binary_list[16];
+extern int Binary_count;
+extern long g_xmlhandle;
+
+#define XFILE "XML-API-1"
+
+/*------------------------------------------------------------------
+ * Function Name: tran_xml_1
+ *        Desc: 把xml报文转成内部定义报文
+ *-----------------------------------------------------------------*/
+int tran_xml_1(TransTab * pTran,char ** pBuffer,
+    char * pInput,int iInput,char * pOutput)
+{
+    int i,j,k,t,x;
+    long l;
+    char * p1;
+    char * p2;
+    char * p3;
+    int  outlen;
+    int  StrPosInSrc,LenInSrc,StrPosInDst,LenInDst,PgmVar,Fn;
+    char tmpbuf[1024];
+    char xmlbuf[1024];
+
+    outlen=0;
+    Binary_count=0;
+
+    /*
+    #SrcPos SrcLen  Type    Fn  PgmVar  DstPos  DstLen  Align   Rem
+    #源起始位   源长度 目标类型 变换函数号  内部变量号  目标起始位  目标长度    对齐方式  REM
+    */
+
+    /*---------------------------------------
+     *检查是否正确调用
+     *--------------------------------------*/
+    if((pTran->Body[0].StrPosInSrc != 8584) || (pTran->Body[0].LenInSrc != 1))
+    {
+        err_msg("[%s:%d] Invalid call. Flag is[%d:%d](Expect [8584:1])",
+            XFILE,__LINE__,pTran->Body[0].StrPosInSrc,pTran->Body[0].LenInSrc);
+        return -1;
+    }
+
+    /*---------------------------------------
+     *从第二行开始!
+     *-------------------------------------*/
+    for(i=1;i<pTran->body_number;i++)
+    {
+        /*-----------------------------------
+         *检查所用xml是否正确
+         *----------------------------------*/
+        if( (pTran->Body[i].StrPosInSrc < 0) && (pTran->Body[i].StrPosInSrc != -2) )
+        {
+            err_msg("[%s:%d] [%d/%s]-xml strposinSrc number is wrong[-2]",
+                XFILE,__LINE__,pTran->Body[i].StrPosInSrc,pTran->Body[i].Rem);
+            return -1;
+        }
+
+        if(pTran->Body[i].StrPosInSrc != -2)
+        {
+            j=strlen(pTran->Body[i].Rem);
+            if(j < 5)
+            {
+                 err_msg("[%s:%d] Invalid call. xmlhandle is[%d:%s]",XFILE,__LINE__,i,pTran->Body[i].Rem);
+                 return -1;
+            }
+            memset(xmlbuf,0x00,sizeof(xmlbuf));
+            if(adsxml_GetElement(g_xmlhandle,pTran->Body[i].Rem,xmlbuf,sizeof(xmlbuf)) == -1)
+            {
+                p1=NULL;
+                /*
+                err_msg("[%s:%d] [%s]'s message 取出XML数据失败, Chn_no[%s] ",XFILE,__LINE__,pTran->Body[i].Rem);
+                return (-1);
+                */
+            }
+            else
+                p1=xmlbuf;
+        }
+        else
+            p1=NULL;
+
+        /*-----------------------------------
+         *输出串位置调整---绝对位置
+         *----------------------------------*/
+        if(pTran->Body[i].StrPosInDst >= 10000)
+        {
+            t=pTran->Body[i].StrPosInDst - 10000;
+            p2=pOutput + *(int *)give_addr(t);
+        }
+        else if(pTran->Body[i].StrPosInDst >= 0)
+            p2=pOutput + pTran->Body[i].StrPosInDst;
+
+        /*-----------------------------
+         *输出串位置调整---相对位置
+         *----------------------------*/
+        if(pTran->Body[i].StrPosInDst == -1)
+        {
+            if(pTran->Body[i-1].LenInDst < 0)
+            {
+                if(LenInDst >= 10000)
+                {
+                    t=LenInDst-10000;
+                    LenInDst=*(int *)give_addr(t);
+                }
+                p2=p2 + LenInDst;
+            }
+            else
+            {
+                if(pTran->Body[i-1].LenInDst < 10000)
+                    p2=p2 + pTran->Body[i-1].LenInDst;
+                else
+                {
+                    t=pTran->Body[i-1].LenInDst - 10000;
+                    p2=p2 + *(int *)give_addr(t);
+                }
+            }
+        }
+        if(pTran->Body[i].StrPosInDst > -2)
+            LenInDst=pTran->Body[i].LenInDst;
+        else
+            LenInDst=0;
+
+        /*-----------------------------
+         *输入串长度调整
+         *-----------------------------*/
+        LenInSrc=pTran->Body[i].LenInSrc;
+        PgmVar=pTran->Body[i].PgmVar;
+        Fn=pTran->Body[i].Fn;
+        if(LenInSrc == -1)
+        {
+            if(p1 == NULL)
+            {
+                LenInSrc=0;
+                /*LenInSrc=*(int *)give_addr(PgmVar);*/
+            }
+            else
+            {
+                /*
+                LenInSrc=size_field(pTran->Body[i].StrPosInSrc);
+                */
+                /*LenInSrc=0;*/
+                /*LenInSrc=*(int *)give_addr(PgmVar);*/
+                LenInSrc=strlen(xmlbuf);
+            }
+            /*err_msg("[%s:%d] [%s]'s message len=[%d][%s] isn't digitals [%d]",XFILE,__LINE__,pTran->Body[i].Rem,LenInSrc,xmlbuf,PgmVar);*/
+        }
+
+        if(LenInSrc > 10000)
+        {
+            t=LenInSrc - 10000;
+            LenInSrc = *(int *)give_addr(t);
+        }
+
+        if(PgmVar > 10000)
+            PgmVar=PgmVar - 10000;
+
+        /*----------------------------------
+         *从系统内部或常量赋值(不使用源串)
+         *---------------------------------*/
+        if(p1 == NULL)
+        {
+            if(pTran->Body[i].Type == 'C')    /*从常量取值*/
+            {
+                j=strlen(pTran->Body[i].Rem);
+                if(LenInDst == -1)    /*与源长度相同*/
+                    LenInDst=j;
+                if(j>255) j=255;
+
+                /*---------------------------
+                 *系统内部变量赋值
+                 *--------------------------*/
+                if(pTran->Body[i].PgmVar > 0)
+                {
+                    if(pTran->Body[i].PgmVar > 10000)
+                        l_copy((char *)give_addr(PgmVar)+LenInDst,
+                            give_size(PgmVar)-LenInDst,
+                            pTran->Body[i].Rem,
+                            give_size(PgmVar)-LenInDst,
+                            '0',pTran->Body[i].Type);
+                    else
+                        l_copy((char *)give_addr(PgmVar),give_size(PgmVar),
+                            pTran->Body[i].Rem,give_size(PgmVar),'0',pTran->Body[i].Type);
+                }
+
+                /*----------------------------
+                 *执行变换函数
+                 *---------------------------*/
+                t=(* routine[Fn].funname)();
+                if(t != 0)
+                    err_msg("[%s:%d] at[%d] Fn[%d] failed", XFILE,__LINE__,i,Fn);
+                if(t < -1)
+                    return -1;
+
+                /*----------------------------
+                 *构造目标串
+                 *---------------------------*/
+                if(LenInDst > 10000)
+                {
+                    t=LenInDst - 10000;
+                    LenInDst = *(int *)give_addr(t);
+                }
+                if(LenInDst > 0)
+                {
+                    l_copy(p2,LenInDst,pTran->Body[i].Rem,j,
+                    pTran->Body[i].Align,
+                    pTran->Body[i].Type);
+                }
+            }/*从系统内部变量取值--数字,右对齐前补零*/
+            else if((pTran->Body[i].Type == 'L')||
+                (pTran->Body[i].Type == 'l'))
+            {
+                /*----------------------------
+                 *执行变换函数
+                 *---------------------------*/
+                t=(* routine[Fn].funname)();
+                if(t != 0)
+                    err_msg("[%s:%d] at[%d] Fn[%d] failed", XFILE,__LINE__,i,Fn);
+                if(t < -1)
+                    return -1;
+
+                /*----------------------------
+                 *调整输出长度
+                 *---------------------------*/
+                if(LenInDst == -1)    /*与对应变量长度相同*/
+                    LenInDst=give_size(PgmVar);
+                if(LenInDst > 10000)
+                {
+                    t=LenInDst - 10000;
+                    LenInDst = *(int *)give_addr(t);
+                }
+                /*----------------------------
+                 *输出
+                 *---------------------------*/
+                if((give_size(PgmVar) > 0) && (LenInDst > 0))
+                {
+                    l=*(long *) give_addr(PgmVar);
+                    turnitoa(l,p2,LenInDst);
+                }
+            }
+            else/*从系统内部值取值--其它类型*/
+            {
+                /*----------------------------
+                 *执行变换函数
+                 *---------------------------*/
+                t=(* routine[Fn].funname)();
+                if(t != 0)
+                    err_msg("[%s:%d] at[%d] Fn[%d] failed", XFILE,__LINE__,i,Fn);
+                if(t < -1)
+                    return -1;
+
+                /*----------------------------
+                 *调整输出长度
+                 *---------------------------*/
+                if(pTran->Body[i].PgmVar > 10000)
+                    j=give_size(pTran->Body[i].PgmVar - 10000);
+                else
+                    j=give_size(pTran->Body[i].PgmVar);
+                if(LenInDst == -1)    /*与源长度相同*/
+                    LenInDst=j;
+                /*----------------------------
+                 *输出
+                 *---------------------------*/
+                if((j>0)&&(LenInDst>0))
+                {
+                    p3=(char *)give_addr(PgmVar);
+                    l_copy(p2,LenInDst,p3,j,
+                        pTran->Body[i].Align,
+                        pTran->Body[i].Type);
+                }
+            }
+        }
+        else/*从输入串中取值*/
+        {
+            /*---------------------------
+             *内部变量赋值
+             *--------------------------*/
+            l=0;
+            if(LenInSrc > -1)
+            {
+                if((pTran->Body[i].Type == 'L')||
+                    (pTran->Body[i].Type == 'l'))
+                {
+                    if(!isndigit(p1,LenInSrc))
+                    {
+                        err_msg("[%s:%d] [%s]'s message len=[%d][%s] isn't digitals ",XFILE,__LINE__,pTran->Body[i].Rem,LenInSrc,xmlbuf);
+                        return -1;
+                    }
+                    l=turnatoi(p1,LenInSrc);
+                    if(PgmVar > 0)
+                        *(long *)give_addr(PgmVar)=l;
+                }
+                else if((pTran->Body[i].Type == 'N')||
+                    (pTran->Body[i].Type == 'n'))
+                {
+                    if(!isndigit(p1,LenInSrc))
+                        l=0;
+                    else
+                        l=turnatoi(p1,LenInSrc);
+                    if(PgmVar > 0)
+                        *(long *)give_addr(PgmVar)=l;
+                }
+                else
+                {
+                    k=give_size(PgmVar);
+                    if((LenInSrc>0)&&(k>0))
+                    {
+                        if(pTran->Body[i].PgmVar > 10000)
+                            xml_copy((char *)give_addr(PgmVar)+LenInDst,
+                                k-LenInDst,
+                                p1,LenInSrc,
+                                pTran->Body[i].Align,
+                                pTran->Body[i].Type);
+                        else
+                            xml_copy((char *)give_addr(PgmVar),k,
+                                p1,LenInSrc,
+                                pTran->Body[i].Align,
+                                pTran->Body[i].Type);
+                    }
+                }
+            }
+
+            /*----------------------------
+             *执行变换函数
+             *---------------------------*/
+            t=(* routine[Fn].funname)();
+            if(t != 0)
+                err_msg("[%s:%d] at[%d] Fn[%d] failed",XFILE,__LINE__,i,Fn);
+            if(t < -1)
+                return -1;
+
+            /*----------------------------
+             *调整输出长度
+             *---------------------------*/
+            if(LenInDst==-1)
+                LenInDst=LenInSrc;    /*与源长度相同*/
+
+            /*---------------------------
+             *构造输出串
+             *---------------------------*/
+            if(PgmVar <= 0)
+                l_copy(p2,LenInDst,p1,LenInSrc,
+                    pTran->Body[i].Align,
+                    pTran->Body[i].Type);
+            else
+            {
+                if((pTran->Body[i].Type == 'L')||
+                    (pTran->Body[i].Type == 'l')||
+                    (pTran->Body[i].Type == 'N')||
+                    (pTran->Body[i].Type == 'n'))
+                {
+                    memset(tmpbuf,0,sizeof(tmpbuf));
+                    sprintf(tmpbuf,"%020ld",l);
+                    l_copy(p2,LenInDst,tmpbuf,
+                    strlen(tmpbuf),pTran->Body[i].Align,
+                        pTran->Body[i].Type);
+                }
+                else
+                l_copy(p2,LenInDst,(char *)give_addr(PgmVar),
+                    LenInSrc,pTran->Body[i].Align,
+                    pTran->Body[i].Type);
+            }
+        }
+
+        /*----------------------------------
+         *二进制字段记录
+         *--------------------------------*/
+        if((pTran->Body[i].Type == 'B')||(pTran->Body[i].Type == 'b'))
+        {
+            if(Binary_count < 15)
+            {
+                Binary_list[Binary_count].PosInDst=p2-pOutput;
+                Binary_list[Binary_count].LenInDst=LenInDst;
+                memcpy(Binary_list[Binary_count].xbuf,p2,LenInDst);
+                Binary_list[Binary_count].PgmVar=PgmVar;
+                Binary_count ++;
+            }
+        }
+
+        if(LenInDst < 10000)
+            outlen+=LenInDst;
+        else
+        {
+            t=LenInDst - 10000;
+            outlen+=*(int *)give_addr(t);
+        }
+    }
+
+    return outlen;
+}
+
+int xml_copy(char *p1,int len1,char *p2,int len2,int f,int t)
+{
+    int i;
+
+    for(i=0;i<len2;i++)
+    {
+        if((t == 'B') || (t == 'b'))
+            p1[i]=p2[i];
+        else
+        {
+            if((i<len2) && (p2[i] != 0))
+                p1[i]=p2[i];
+            else
+               break; 
+        }
+    }
+}

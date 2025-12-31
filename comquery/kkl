@@ -1,0 +1,3 @@
+stopads.sh comquery
+make all
+startads.sh
