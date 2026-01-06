@@ -3,6 +3,7 @@
 #include "fn_all.h"
 #include "err_auth.h"
 #include "comm_adsm.h"
+#include "adsenc.h"
 
 //101-199号函数
 /*-----------------------------------------------------------------------
@@ -738,7 +739,7 @@ short auth_create_user_info()
     snprintf(sql,sizeof(sql),"INSERT INTO adsdb5.t_auth_user SET \
           Fuid          = \'%s\', \
           Fpwd     = \'%s\', \
-          Fpwd_tran      = ' ', \
+          Fpwd_tran      = '', \
           Fcountry      = ' ', \
           Fname         = \'%s\', \
           Fmobile       = \'%s\', \
@@ -818,6 +819,154 @@ short auth_create_user_info()
 }
 
 /*-----------------------------------------------------------------------
+ * Function Name: auth_GetTotpSecret
+ *      Desc: 第118号-获取TOTP密钥
+ *      Auth: leize
+ *      Date: 2025-12-09
+ *-----------------------------------------------------------------------*/
+short auth_GetTotpSecret()
+{
+    int iRet;
+    int state;
+    int i;
+    unsigned long len;
+    char uid[64+1];
+    char tmpbuf[128];
+    char username[64];
+    char otpauth_uri[256];
+    unsigned char secret[20];
+    char base32_secret[64];
+    char old_pwd_tran[64];
+
+    memset(uid,0x00,sizeof(uid)); 
+    memset(tmpbuf,0x00,sizeof(tmpbuf));    
+    memset(username,0x00,sizeof(username));  
+    memset(secret,0x00,sizeof(secret));  
+    memset(otpauth_uri,0x00,sizeof(otpauth_uri));  
+    memset(old_pwd_tran,0x00,sizeof(old_pwd_tran));  
+    memset(base32_secret,0x00,sizeof(base32_secret));  
+
+    adsxml_GetElement(g_xmlhandle,"/inbuf/root/username",username,sizeof(username));
+
+    if ( strlen(username) == 0) {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_UIN);
+        strcpy(g_hostio.pub_errmsg,"请输入用户名");
+        err_msg("[%s:%d] 用户登录名不允许为空",__FILE__,__LINE__);
+        return (-1);
+    }
+
+    //根据用户名称查询出 Fuid
+    /* 开启事务 */
+    begin_trans();
+
+    if(0 != CommAuthGetUidByName(username,uid))
+    {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_UIN);
+        strcpy(g_hostio.pub_errmsg,"用户名不存在，请重新输入");
+        err_msg("[%s:%d] 用户名不存在，请重新输入 [%s]",__FILE__,__LINE__,username);
+        return (-1);
+    }
+
+
+	snprintf(sql,sizeof(sql),"SELECT Fpwd,Fpwd_tran,Fname,Fmobile,Femail,Fcard_no," \
+            "Fstate,Ftruename_status,Ftranspwd_status,Fmobile_status,Femail_status," \
+            "Fcard_status,Flogin_status,Fanswer_status,Fuser_type," \
+            "Flast_fail_num,Flast_fail_min,Flast_fail_time," \
+            "Flast_fail_ip,Flast_ip,Flast_time,Floading_ip,Floading_time,Factory_id,Factory_name " \
+            "FROM adsdb5.t_auth_user WHERE Fuid=\'%s\' FOR UPDATE",uid);
+
+    iRet = adssql_query(sql,strlen(sql));
+    if(iRet == -1) {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_SQL_SELECT);
+        strcpy(g_hostio.pub_errmsg,"获取用户注册信息失败");
+        err_msg("[%s:%d] 查询用户登录信息失败 uin[%s] uid[%s]",
+                __FILE__,__LINE__,username,uid);
+        rollback_trans();
+        return (-1);
+    }
+
+    strcpy(tmpbuf,"/ret/root");
+    iRet = adssql_fetch_resultxml_delF(tmpbuf);
+    if (iRet == -1) 
+    {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_SQL_SELECT);
+        strcpy(g_hostio.pub_errmsg,"获取用户注册信息失败");
+        err_msg("[%s:%d] 查询用户登录信息失败 uin[%s] uid[%s]",
+                __FILE__,__LINE__,username,uid);
+        rollback_trans();
+        return (-1);
+    } else if (iRet == 0) 
+    {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_TRANS_RECORD);
+        strcpy(g_hostio.pub_errmsg,"该用户注册信息不存在");
+        err_msg("[%s:%d] 用户登录信息不存在 uin[%s] uid[%s]",
+                __FILE__,__LINE__,username,uid);
+        rollback_trans();
+        return (-1);
+    } 
+    else 
+    {
+        adsxml_GetElement(g_xmlhandle,"/ret/root/state",tmpbuf,sizeof(tmpbuf));
+        state = atoi(tmpbuf);  
+        if(state !=1)
+        {
+            strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_FREEZE);
+            strcpy(g_hostio.pub_errmsg,"该用户不可用");
+            err_msg("[%s:%d] 该用户不可用 ",
+                        __FILE__,__LINE__);
+            rollback_trans();
+            return (-1);
+        }
+
+        //检查是否已经生成过TOTP密钥，如果生成过就报错，让管理员重置
+        adsxml_GetElement(g_xmlhandle,"/ret/root/pwd_tran",old_pwd_tran,sizeof(old_pwd_tran));
+        if(strlen(old_pwd_tran)>3)
+        {
+            strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_FREEZE);
+            strcpy(g_hostio.pub_errmsg,"该用户已生成密钥，请联系管理员重置后再生成");
+            err_msg("[%s:%d] 该用户已生成密钥，请联系管理员重置后再生成 ",__FILE__,__LINE__);
+            rollback_trans();
+            return (-1);
+        }
+        
+        //开始生成TOTP密钥，并更新到Fpwd_tran
+        srand(time(NULL));
+        for (i = 0; i < 20; i++) 
+            secret[i] = (unsigned char)(rand() % 256);
+            
+        //编码为Base32字符串
+        len = ads_base32_enc((char*)secret, 20, base32_secret, sizeof(base32_secret));
+
+        //生成otpauth URI
+        snprintf(otpauth_uri, sizeof(otpauth_uri), "otpauth://totp/生产质量数据系统:%s?secret=%s&issuer=生产质量数据系统",username,base32_secret);
+        adsxml_SetElement(g_xmlhandle,"/outbuf/root/otpauth_uri",otpauth_uri);
+        adsxml_SetElement(g_xmlhandle,"/outbuf/root/secret",base32_secret);
+
+        //保存base32_secret
+        snprintf(sql,sizeof(sql),"UPDATE adsdb5.t_auth_user SET \
+                    Fpwd_tran = \'%s\' \
+                    WHERE Fuid = \'%s\'",
+					base32_secret,
+                    uid);
+
+            iRet = adssql_query(sql,strlen(sql));
+            if(iRet == -1) 
+            {
+                strcpy(g_hostio.pub_errcode,ERR_AUTH_SQL_UPDATE);
+                strcpy(g_hostio.pub_errmsg,"更新用户登录信息失败");
+                err_msg("[%s:%d] 更新用户登录信息失败"
+                        "uin=[%s] uid=[%s] ",
+                        __FILE__,__LINE__,username,uid);
+                rollback_trans();
+                return (-1);
+            }
+    }
+    commit_trans();
+    return 0;   
+
+}
+
+/*-----------------------------------------------------------------------
  * Function Name: auth_user_login
  *      Desc: 第104号-用户登录
  *      Auth: Jerry
@@ -838,6 +987,7 @@ short auth_user_login()
     char sLocateTime[24+1];
     char sTmpTime[24+1];
     char sfactory_id[32];
+    char login_type[32];
     struct ST_AUTH_USER stUser;
 
     memset(uin,0x00,sizeof(uin)); 
@@ -849,10 +999,12 @@ short auth_user_login()
     memset(sfactory_id,0x00,sizeof(sfactory_id));
     memset(&stUser,0x00,sizeof(struct ST_AUTH_USER));
     memset(tmp1buf,0x00,sizeof(tmp1buf));
+    memset(login_type,0x00,sizeof(login_type));
 
     adsxml_GetElement(g_xmlhandle,"/inbuf/root/uin",uin,sizeof(uin));
     adsxml_GetElement(g_xmlhandle,"/inbuf/root/pwd",pwd_cgi,sizeof(pwd_cgi));
     adsxml_GetElement(g_xmlhandle,"/inbuf/root/vericode",sVericode,sizeof(sVericode));
+    adsxml_GetElement(g_xmlhandle,"/inbuf/root/login_type",login_type,sizeof(login_type));
     adsxml_GetElement(g_xmlhandle,"/inbuf/root/loading_ip",stUser.loading_ip,sizeof(stUser.loading_ip));
 	ads_get_locate_time(sLocateTime);
 
@@ -866,16 +1018,6 @@ short auth_user_login()
     if(strstr(uin, "@"))   /*email 登陆*/
     {
         if(0 != CommAuthGetUidByEmail(uin,stUser.uid))
-        {
-            strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_UIN);
-            strcpy(g_hostio.pub_errmsg,"用户名不存在，请重新输入");
-            err_msg("[%s:%d] 用户名不存在，请重新输入 [%s]",__FILE__,__LINE__,uin);
-            return (-1);
-        }
-    }
-    else if(ads_isnum(uin)) /*手机号登陆*/
-    {
-        if(0 != CommAuthGetUidByMobile(uin,stUser.uid))
         {
             strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_UIN);
             strcpy(g_hostio.pub_errmsg,"用户名不存在，请重新输入");
@@ -900,6 +1042,14 @@ short auth_user_login()
         err_msg("[%s:%d] 用户登录密码不允许为空",__FILE__,__LINE__);
         return (-1);
     }   
+
+    if(strlen(login_type)==0)
+    {
+        strcpy(g_hostio.pub_errcode,ERR_AUTH_NO_ELEM);
+        strcpy(g_hostio.pub_errmsg,"请输入登陆类型");
+        err_msg("[%s:%d] 登陆类型不允许为空",__FILE__,__LINE__);
+        return (-1);
+    }
 
     /* 开启事务 */
     begin_trans();
@@ -927,8 +1077,7 @@ short auth_user_login()
     {
         strcpy(g_hostio.pub_errcode,ERR_AUTH_SQL_SELECT);
         strcpy(g_hostio.pub_errmsg,"获取用户注册信息失败");
-        err_msg("[%s:%d] 查询用户登录信息失败 uin[%s] uid[%s]",
-                __FILE__,__LINE__,uin,stUser.uid);
+        err_msg("[%s:%d] 查询用户登录信息失败 uin[%s] uid[%s]",__FILE__,__LINE__,uin,stUser.uid);
         rollback_trans();
         return (-1);
     } else if (iRet == 0) 
@@ -955,6 +1104,7 @@ short auth_user_login()
         }      
 
         adsxml_GetElement(g_xmlhandle,"/ret/root/pwd",stUser.pwd,sizeof(stUser.pwd));
+        adsxml_GetElement(g_xmlhandle,"/ret/root/pwd_tran",stUser.pwd_tran,sizeof(stUser.pwd_tran));
 
         adsxml_GetElement(g_xmlhandle,"/ret/root/last_fail_time",
                 stUser.last_fail_time,sizeof(stUser.last_fail_time));
@@ -972,12 +1122,117 @@ short auth_user_login()
         iSecs = ads_diff_sec(sTmpTime,sCurrentTime);
 
 
+
         memset(pwd_open,0x00,sizeof(pwd_open));
         memset(pwd_ads,0x00,sizeof(pwd_ads));
-        ads_des_idstr_see("D",0,pwd_cgi,strlen(pwd_cgi),pwd_open);
-        ads_des_idstr_see("E",10,pwd_open,strlen(pwd_open),pwd_ads);
-		err_msg("pwd_cgi=[%s] pwd_open=[%s] pwd_ads=[%s],stUser.pwd=[%s]",pwd_cgi,pwd_open,pwd_ads,stUser.pwd);
-        if(strcmp(stUser.pwd, pwd_ads) == 0) 
+        
+        // 检查用户是否已启用TOTP（pwd_tran字段不为空且是Base32格式）
+        if(strcmp(login_type,"TOTP")==0)
+        {
+            // 用户已启用TOTP，使用动态码验证
+            unsigned char secret_binary[32];
+            unsigned long secret_len;
+            long user_token;
+            
+            memset(secret_binary, 0x00, sizeof(secret_binary));
+            
+            // 将Base32密钥解码为二进制
+            err_msg("[%s:%d] TOTP密钥Base32编码 pwd_tran=[%s] 长度[%d]",__FILE__,__LINE__,stUser.pwd_tran,(int)strlen(stUser.pwd_tran));
+            secret_len = ads_base32_dec(stUser.pwd_tran, strlen(stUser.pwd_tran),(char*)secret_binary, sizeof(secret_binary));
+            if(secret_len <= 0)
+            {
+                strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_STATUS);
+                strcpy(g_hostio.pub_errmsg,"TOTP密钥格式错误");
+                err_msg("[%s:%d] TOTP密钥格式错误 uid[%s] secret_len[%lu]",__FILE__,__LINE__,stUser.uid,secret_len);
+                rollback_trans();
+                return (-1);
+            }
+            
+            // 将用户输入的动态码字符串转换为long
+            // pwd_cgi是密文（16进制字符串格式），需要先解密
+            err_msg("[%s:%d] 原始pwd_cgi(密文)=[%s] 长度[%d]",__FILE__,__LINE__,pwd_cgi,(int)strlen(pwd_cgi));
+            
+            // 解密：ads_des_idstr_see解密后，pwd_open是字符串明文
+            memset(pwd_open,0x00,sizeof(pwd_open));
+            ads_des_idstr_see("D",0,pwd_cgi,strlen(pwd_cgi),pwd_open);
+            
+            // 打印解密后的十六进制内容（用于调试）
+            {
+                int i;
+                char hex_buf[256];
+                int pwd_open_len = strlen(pwd_open);
+                memset(hex_buf, 0, sizeof(hex_buf));
+                for(i = 0; i < pwd_open_len && i < 32; i++) {
+                    sprintf(hex_buf + i * 2, "%02x", (unsigned char)pwd_open[i]);
+                }
+                err_msg("[%s:%d] 解密后pwd_open 长度[%d] 十六进制[%s] 字符串[%s]", __FILE__, __LINE__, pwd_open_len, hex_buf, pwd_open);
+            }
+            
+            // 验证解密后的明文是否为有效的6位数字
+            if(strlen(pwd_open) != 6)
+            {
+                strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_STATUS);
+                strcpy(g_hostio.pub_errmsg,"TOTP动态码格式错误");
+                err_msg("[%s:%d] TOTP动态码长度错误 uid[%s] pwd_open长度[%d]",__FILE__,__LINE__,stUser.uid,(int)strlen(pwd_open));
+                rollback_trans();
+                return (-1);
+            }
+            
+            // 验证是否为纯数字
+            int i;
+            for(i = 0; i < 6; i++)
+            {
+                if(pwd_open[i] < '0' || pwd_open[i] > '9')
+                {
+                    strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_STATUS);
+                    strcpy(g_hostio.pub_errmsg,"TOTP动态码格式错误");
+                    err_msg("[%s:%d] TOTP动态码包含非数字字符 uid[%s] pwd_open[%s]",__FILE__,__LINE__,stUser.uid,pwd_open);
+                    rollback_trans();
+                    return (-1);
+                }
+            }
+            
+            // 使用解密后的明文转换为token
+            user_token = atol(pwd_open);
+            err_msg("[%s:%d] 最终user_token=[%ld]",__FILE__,__LINE__,user_token);
+            
+            // 验证TOTP动态码
+            iRet = ads_totp_verify(secret_binary, secret_len, user_token, 30, 6, 0);
+            if(iRet != 0)
+            {
+                // TOTP验证失败，设置错误信息，继续执行后面的错误处理逻辑（更新失败次数等）
+                strcpy(g_hostio.pub_errcode,ERR_AUTH_USER_STATUS);
+                strcpy(g_hostio.pub_errmsg,"TOTP动态码验证失败，请重新输入");
+                err_msg("[%s:%d] TOTP动态码验证失败 uid[%s] token[%ld]",__FILE__,__LINE__,stUser.uid, user_token);
+            }
+            else
+            {
+                err_msg("[%s:%d] TOTP动态码验证成功 uid[%s] token[%ld]",__FILE__,__LINE__,stUser.uid, user_token);
+            }
+        }
+        else//返回报错，告诉用户去生成密钥
+        {
+
+            // 用户未启用TOTP，使用原来的密码验证
+            // 打印输入密文的十六进制
+            
+            ads_des_idstr_see("D",0,pwd_cgi,strlen(pwd_cgi),pwd_open); 
+            ads_des_idstr_see("E",10,pwd_open,strlen(pwd_open),pwd_ads);
+            
+            err_msg("[%s:%d] pwd_cgi=[%s] pwd_open=[%s] pwd_ads=[%s],stUser.pwd=[%s]",__FILE__,__LINE__,pwd_cgi,pwd_open,pwd_ads,stUser.pwd);
+            if(strcmp(stUser.pwd, pwd_ads) != 0)
+            {
+                // 密码验证失败，继续执行后面的错误处理逻辑
+                iRet = -1;
+            }
+            else
+            {
+                iRet = 0;  // 密码验证成功
+            }
+        }
+        
+        // 统一处理验证结果
+        if(iRet == 0) 
 		{
             //查询用户的工厂信息，如果是被禁用的工厂，就禁止登陆
             adsxml_GetElement(g_xmlhandle,"/ret/root/actory_id",sfactory_id,sizeof(sfactory_id));
@@ -4133,3 +4388,4 @@ short auth_App_update_state()
     commit_trans();
 	return 0;
 }
+

@@ -5,7 +5,7 @@ LIBDIR=.
 LIBINCL=./
 ARCMD=ar -rc ${LIBDIR}/$@ $?
 
-LIBOBJS=adsbase64.o adsmd5.o adsdes.o adssha1.o
+LIBOBJS=adsbase64.o adsmd5.o adsdes.o adssha1.o adsbase32.o adstotp.o
 ADSENCLIB=libadsenc.a
 
 TARGETS=${LIBOBJS}

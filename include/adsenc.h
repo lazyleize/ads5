@@ -184,6 +184,63 @@ int ads_sha1string(const unsigned char *instr, int inlen, unsigned char *digest)
 ************************************************************************/
 int ads_sha1file(char *infilename, unsigned char *digest);
 
+/************************************************************************
+*  Subroutine: ads_hmac_sha1(key, keylen, data, datalen, digest)         *
+*  Input:                                                               *
+*    const unsigned char *key: HMAC密钥                                *
+*    int keylen: 密钥长度                                              *
+*    const unsigned char *data: 待处理数据                            *
+*    int datalen: 数据长度                                            *
+*    unsigned char *digest: 输出的HMAC-SHA1摘要(20字节)              *
+*  Return:                                                              *
+*    成功返回0 失败-1                                                  *
+*  Description:                                                         *
+*    HMAC-SHA1算法实现，用于TOTP                                       *
+************************************************************************/
+int ads_hmac_sha1(const unsigned char *key, int keylen, 
+                  const unsigned char *data, int datalen, 
+                  unsigned char *digest);
+
+/*BASE32 编码*/
+unsigned long ads_base32_enc(char *instr, unsigned long inlen, char *outstr, unsigned long outlen);
+
+/*BASE32 解码*/
+unsigned long ads_base32_dec(char *instr, unsigned long inlen, char *outstr, unsigned long outlen);
+
+/************************************************************************
+*  Subroutine: ads_totp_generate(secret, secretlen, time_step, digits) *
+*  Input:                                                               *
+*    const unsigned char *secret: TOTP密钥(二进制)                    *
+*    int secretlen: 密钥长度                                           *
+*    long time_step: 时间步长(秒)，通常为30                            *
+*    int digits: 生成的动态码位数，通常为6                             *
+*  Return:                                                              *
+*    返回生成的TOTP动态码(整数)，失败返回-1                             *
+*  Description:                                                         *
+*    生成TOTP动态码，兼容Google Authenticator                          *
+************************************************************************/
+long ads_totp_generate(const unsigned char *secret, int secretlen, 
+                       long time_step, int digits);
+
+/************************************************************************
+*  Subroutine: ads_totp_verify(secret, secretlen, token, time_step,     *
+*                             digits, window)                           *
+*  Input:                                                               *
+*    const unsigned char *secret: TOTP密钥(二进制)                    *
+*    int secretlen: 密钥长度                                           *
+*    long token: 待验证的动态码                                        *
+*    long time_step: 时间步长(秒)，通常为30                            *
+*    int digits: 动态码位数，通常为6                                    *
+*    int window: 时间窗口容差(步数)，通常为1                           *
+*  Return:                                                              *
+*    验证成功返回0，失败返回-1                                         *
+*  Description:                                                         *
+*    验证TOTP动态码，兼容Google Authenticator                          *
+*    允许在时间窗口内验证（容错时间偏差）                              *
+************************************************************************/
+int ads_totp_verify(const unsigned char *secret, int secretlen, 
+                   long token, long time_step, int digits, int window);
+
 #ifdef __cplusplus
 }
 #endif

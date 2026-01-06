@@ -1546,7 +1546,7 @@ short TermLogUpload()
 	F_GET_XML_CGI(strType,strType);
 	F_GET_XML_CGI(strResult,strResult);
 	F_GET_XML_CGI(filepath,filepath);
-	F_GET_XML_CGI(possn,possn);
+	F_GET_XML_CGI(sn,possn);
 	F_GET_XML_CGI(pid,ass_pid);
 	
 

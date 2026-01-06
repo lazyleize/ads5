@@ -123,7 +123,7 @@ RoutineTab routine[]={
 /* 115 */ auth_query_login_info,
 /* 116 */ auth_modify_email,
 /* 117 */ auth_get_photo_vericode,
-/* 118 */ empty,
+/* 118 */ auth_GetTotpSecret,
 /* 119 */ auth_check_phone_vericode,
 /* 120 */ auth_App_user_Login,
 /* 121 */ auth_App_user_Create,

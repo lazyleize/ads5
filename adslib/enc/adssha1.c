@@ -65,18 +65,48 @@ void SHA1Update(SHA1_CTX *context, unsigned char *data, unsigned int len)
 
 void SHA1Final(unsigned char digest[20], SHA1_CTX *context)
 {
-    unsigned char bits[8];
     unsigned int index, padLen;
+    unsigned int len;
     
-    SHA1Encode(bits, context->count, 8);
+    // 参考 sha1.c 的实现方式
+    len = (context->count[0] >> 3) & 0x3f;
     
-    index = (context->count[0] >> 3) & 0x3f;
-    padLen = (index < 56) ? (56 - index) : (120 - index);
-    SHA1Update(context, (unsigned char*)"\x80", 1);
-    while (padLen--)
-        SHA1Update(context, (unsigned char*)"\0", 1);
+    // 填充：先添加 0x80
+    context->buffer[len++] = 0x80;
     
-    SHA1Update(context, bits, 8);
+    // 如果当前块剩余空间不足 56 字节，需要填充到 64 字节并处理
+    if (len < 56) {
+        // 填充 0 到 56 字节
+        while (len < 56) {
+            context->buffer[len++] = 0x00;
+        }
+    } else {
+        // 如果剩余空间不足，先填充到 64 字节，处理这个块
+        while (len < 64) {
+            context->buffer[len++] = 0x00;
+        }
+        SHA1Transform(context->state, context->buffer);
+        // 清空 buffer，准备下一个块
+        memset(context->buffer, 0, 56);
+        len = 0;
+    }
+    
+    // 添加长度（64位，大端序）
+    // 参考实现：data[63] = bitlen[0] & 0xFF, data[56] = bitlen[1] >> 24
+    // 但我们的 count[0] 是低位，count[1] 是高位
+    // SHA1 标准：w[14] 是高位，w[15] 是低位
+    context->buffer[63] = (unsigned char)(context->count[0] & 0xff);
+    context->buffer[62] = (unsigned char)((context->count[0] >> 8) & 0xff);
+    context->buffer[61] = (unsigned char)((context->count[0] >> 16) & 0xff);
+    context->buffer[60] = (unsigned char)((context->count[0] >> 24) & 0xff);
+    context->buffer[59] = (unsigned char)(context->count[1] & 0xff);
+    context->buffer[58] = (unsigned char)((context->count[1] >> 8) & 0xff);
+    context->buffer[57] = (unsigned char)((context->count[1] >> 16) & 0xff);
+    context->buffer[56] = (unsigned char)((context->count[1] >> 24) & 0xff);
+    
+    SHA1Transform(context->state, context->buffer);
+    
+    // 编码状态值为字节数组（大端序）
     SHA1Encode(digest, context->state, 20);
 }
 
@@ -194,6 +224,65 @@ int ads_sha1file(char *infilename, unsigned char *digest)
     }
     
     fclose(file);
+    SHA1Final(digest, &context);
+    
+    return 0;
+}
+
+/************************************************************************
+*  Subroutine: ads_hmac_sha1(key, keylen, data, datalen, digest)        *
+*  Input:                                                               *
+*    const unsigned char *key: HMAC密钥                                *
+*    int keylen: 密钥长度                                              *
+*    const unsigned char *data: 待处理数据                            *
+*    int datalen: 数据长度                                            *
+*    unsigned char *digest: 输出的HMAC-SHA1摘要(20字节)              *
+*  Return:                                                              *
+*    成功返回0 失败-1                                                  *
+*  Description:                                                         *
+*    HMAC-SHA1算法实现，用于TOTP                                       *
+************************************************************************/
+int ads_hmac_sha1(const unsigned char *key, int keylen, 
+                  const unsigned char *data, int datalen, 
+                  unsigned char *digest)
+{
+    if (!key || !data || !digest) return -1;
+    
+    unsigned char ipad[64];
+    unsigned char opad[64];
+    unsigned char keybuf[64];
+    unsigned char temp[20];
+    int i;
+    
+    // 如果密钥长度超过64字节，先进行SHA1哈希
+    if (keylen > 64) {
+        if (ads_sha1string(key, keylen, keybuf) != 0) return -1;
+        keylen = 20;
+        key = keybuf;
+    } else {
+        memcpy(keybuf, key, keylen);
+    }
+    
+    // 用0填充到64字节
+    memset(keybuf + keylen, 0, 64 - keylen);
+    
+    // 生成ipad和opad
+    for (i = 0; i < 64; i++) {
+        ipad[i] = keybuf[i] ^ 0x36;
+        opad[i] = keybuf[i] ^ 0x5C;
+    }
+    
+    // 计算 inner hash: SHA1(ipad || data)
+    SHA1_CTX context;
+    SHA1Init(&context);
+    SHA1Update(&context, ipad, 64);
+    SHA1Update(&context, (unsigned char*)data, datalen);
+    SHA1Final(temp, &context);
+    
+    // 计算 outer hash: SHA1(opad || inner_hash)
+    SHA1Init(&context);
+    SHA1Update(&context, opad, 64);
+    SHA1Update(&context, temp, 20);
     SHA1Final(digest, &context);
     
     return 0;

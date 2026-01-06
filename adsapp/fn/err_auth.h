@@ -82,6 +82,7 @@
 #define ERR_AUTH_USER_FREEZE                       "2069"      //用户被冻结
 #define ERR_AUTH_USER_EXIST                        "2070"      //APP账号已存在
 #define ERR_AUTH_USER_STATE                        "2071"      //APP账号状态重复
+#define ERR_AUTH_HAVENO_KEY                        "2072"      //APP账号状态重复
 
 
 #endif

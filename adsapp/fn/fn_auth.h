@@ -59,7 +59,7 @@ struct ST_AUTH_USER
     char uid[10+1];
     char syscode[8+1];
     char pwd[64+1];
-    char pwd_tran[16+1];
+    char pwd_tran[64+1];
     char country[10+1];
     char name[25+1];
     char mobile[20+1];

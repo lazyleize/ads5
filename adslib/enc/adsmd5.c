@@ -241,7 +241,8 @@ char* ads_md5string(char *instr, unsigned int inlen, unsigned char *outstr)
     
     // 转换为十六进制字符串
     static char hex[33];
-    for (int i = 0; i < 16; i++) {
+    int i;
+    for (i = 0; i < 16; i++) {
         sprintf(hex + i * 2, "%02x", outstr[i]);
     }
     hex[32] = '\0';
@@ -271,7 +272,8 @@ char* ads_md5file(char* infilename, unsigned char *outstr)
     
     // 转换为十六进制字符串
     static char hex[33];
-    for (int i = 0; i < 16; i++) {
+    int i;
+    for (i = 0; i < 16; i++) {
         sprintf(hex + i * 2, "%02x", outstr[i]);
     }
     hex[32] = '\0';
